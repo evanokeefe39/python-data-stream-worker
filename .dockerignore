@@ -1,0 +1,42 @@
+# Git
+.git/
+.gitignore
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.coverage
+.tox/
+
+# Documentation
+*.md
+docs/
+
+# Examples
+examples/
+
+# Data
+dev-data/
+data/
+*.parquet
+*.csv
+*.json
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# Env
+.env
+.env.local
+venv/
+ENV/
+
+# Misc
+.DS_Store
+*.log
+tmp/

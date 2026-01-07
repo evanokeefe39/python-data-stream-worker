@@ -1,0 +1,195 @@
+# Production Environment Configuration
+# =====================================
+#
+# Large container, optimized for throughput, S3 output
+# Production-grade settings with monitoring
+#
+# Usage:
+#   export APIFY_TOKEN=your_token
+#   export DATASET_ID=abc123
+#   python config_loader.py prod.yaml
+
+pipelines:
+  extract:
+    description: "Production extraction with optimal performance"
+    
+    source:
+      type: apify
+      dataset_id: ${DATASET_ID}
+      api_token: ${APIFY_TOKEN}
+      batch_size: 2000       # Larger batches for efficiency
+      rate_limit_delay: 0.1  # Faster requests (but respects limits)
+    
+    destination:
+      # Production prefix in S3
+      path: s3://my-bucket/prod/{date}/dataset_{dataset_id}/{timestamp}.parquet
+      # Alternative with year/month for better partitioning:
+      # path: s3://my-bucket/prod/{year}/{month}/dataset_{dataset_id}/{timestamp}.parquet
+    
+    config:
+      # Large container for production throughput
+      container_memory: 1GB
+      memory_safety_margin: 15%
+      
+      # Safe encoding for web-scraped data
+      encoding_safety: safe
+      max_record_size: 100MB  # Handle large YouTube transcripts
+      oversized_action: truncate
+      truncate_fields: [transcript, html, content, description]
+      truncate_to: 5MB
+      
+      # Best compression for storage costs
+      compression: zstd  # Better than snappy, worth the CPU
+      
+      # Production deduplication
+      deduplicate: true
+      dedup_key: url
+      
+      # Production logging
+      log_encoding_fixes: true
+      log_size_stats: true
+      validate_schema: true
+
+
+# Production Deployment
+# =====================
+#
+# Kubernetes CronJob (recommended):
+#   apiVersion: batch/v1
+#   kind: CronJob
+#   metadata:
+#     name: apify-prod-extraction
+#     namespace: data-pipelines
+#   spec:
+#     schedule: "0 2 * * *"  # Daily at 2 AM UTC
+#     concurrencyPolicy: Forbid  # Don't run overlapping jobs
+#     successfulJobsHistoryLimit: 5
+#     failedJobsHistoryLimit: 5
+#     jobTemplate:
+#       spec:
+#         backoffLimit: 2  # Retry twice on failure
+#         template:
+#           metadata:
+#             labels:
+#               app: apify-extractor
+#               env: production
+#           spec:
+#             restartPolicy: OnFailure
+#             containers:
+#             - name: extractor
+#               image: streaming-worker:v1.2.3  # Pin version!
+#               args: ["prod.yaml"]
+#               resources:
+#                 requests:
+#                   memory: 1Gi
+#                   cpu: "500m"
+#                 limits:
+#                   memory: 1Gi
+#                   cpu: "1"
+#               env:
+#               - name: DATASET_ID
+#                 valueFrom:
+#                   configMapKeyRef:
+#                     name: apify-datasets
+#                     key: primary-dataset-id
+#               - name: APIFY_TOKEN
+#                 valueFrom:
+#                   secretKeyRef:
+#                     name: apify-credentials
+#                     key: api-token
+#               - name: AWS_DEFAULT_REGION
+#                 value: "us-east-1"
+#
+# AWS ECS Task Definition:
+#   {
+#     "family": "apify-prod-extractor",
+#     "cpu": "1024",
+#     "memory": "1024",
+#     "requiresCompatibilities": ["FARGATE"],
+#     "networkMode": "awsvpc",
+#     "containerDefinitions": [{
+#       "name": "extractor",
+#       "image": "ACCOUNT.dkr.ecr.us-east-1.amazonaws.com/streaming-worker:v1.2.3",
+#       "command": ["python", "config_loader.py", "prod.yaml"],
+#       "environment": [
+#         {"name": "DATASET_ID", "value": "abc123"}
+#       ],
+#       "secrets": [
+#         {
+#           "name": "APIFY_TOKEN",
+#           "valueFrom": "arn:aws:secretsmanager:us-east-1:ACCOUNT:secret:apify-token"
+#         }
+#       ],
+#       "logConfiguration": {
+#         "logDriver": "awslogs",
+#         "options": {
+#           "awslogs-group": "/ecs/apify-prod",
+#           "awslogs-region": "us-east-1",
+#           "awslogs-stream-prefix": "extractor"
+#         }
+#       }
+#     }],
+#     "taskRoleArn": "arn:aws:iam::ACCOUNT:role/apify-prod-task-role",
+#     "executionRoleArn": "arn:aws:iam::ACCOUNT:role/apify-prod-execution-role"
+#   }
+#
+# Google Cloud Run Job:
+#   gcloud run jobs create apify-prod \
+#     --image gcr.io/PROJECT/streaming-worker:v1.2.3 \
+#     --memory 1Gi \
+#     --cpu 1 \
+#     --max-retries 2 \
+#     --region us-central1 \
+#     --set-env-vars DATASET_ID=abc123 \
+#     --set-secrets APIFY_TOKEN=apify-token:latest \
+#     --args="prod.yaml"
+#
+#   # Schedule with Cloud Scheduler
+#   gcloud scheduler jobs create http apify-daily \
+#     --schedule="0 2 * * *" \
+#     --time-zone="UTC" \
+#     --uri="https://us-central1-run.googleapis.com/apis/run.googleapis.com/v1/namespaces/PROJECT/jobs/apify-prod:run" \
+#     --http-method=POST \
+#     --oauth-service-account-email=scheduler@PROJECT.iam.gserviceaccount.com
+
+
+# Monitoring & Alerts
+# ===================
+#
+# Key Metrics to Track:
+#   - Job success rate (target: >99%)
+#   - Average duration (establish baseline)
+#   - Records extracted per day
+#   - Error rate
+#   - Memory usage (should stay <85% of container)
+#   - S3 storage costs
+#
+# CloudWatch Alarms (AWS):
+#   - Job failures (alert after 2 consecutive failures)
+#   - Duration > 2x baseline (performance degradation)
+#   - No data for 25 hours (job not running)
+#
+# Datadog/Prometheus Metrics:
+#   - apify_extract_duration_seconds
+#   - apify_extract_records_total
+#   - apify_extract_errors_total
+#   - apify_extract_memory_bytes
+#   - apify_extract_batch_size_bytes
+
+
+# Production Checklist
+# ====================
+#
+# Before deploying to production:
+#   ☐ Tested in staging with production data
+#   ☐ Validated output schema
+#   ☐ Set up monitoring and alerts
+#   ☐ Configured S3 lifecycle policies
+#   ☐ Set up IAM roles with least privilege
+#   ☐ Pinned Docker image version
+#   ☐ Documented runbook for failures
+#   ☐ Set up log aggregation
+#   ☐ Configured automatic retries
+#   ☐ Tested failure scenarios
+#   ☐ Set up cost alerts
+#   ☐ Configured backup/redundancy

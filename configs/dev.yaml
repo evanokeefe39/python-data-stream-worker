@@ -1,0 +1,67 @@
+# Development Environment Configuration
+# =====================================
+#
+# Small container, strict validation, local output
+# Fast feedback for development and testing
+#
+# Usage:
+#   export APIFY_TOKEN=your_token
+#   export DATASET_ID=abc123
+#   python config_loader.py dev.yaml
+
+pipelines:
+  extract:
+    description: "Development extraction with strict validation"
+    
+    source:
+      type: apify
+      dataset_id: ${DATASET_ID}
+      api_token: ${APIFY_TOKEN}
+      batch_size: 500      # Smaller batches for faster feedback
+      rate_limit_delay: 0.5  # Be gentle with API
+    
+    destination:
+      # Local output for quick inspection
+      path: ./dev-data/{date}/{dataset_id}_{timestamp}.parquet
+      # Or test with S3:
+      # path: s3://my-bucket/dev/{date}/{dataset_id}/{timestamp}.parquet
+    
+    config:
+      # Small container for dev
+      container_memory: 256MB
+      memory_safety_margin: 20%  # Conservative
+      
+      # Strict for catching issues early
+      encoding_safety: strict
+      max_record_size: 10MB
+      oversized_action: fail  # Don't hide problems
+      
+      # Fast compression
+      compression: snappy
+      
+      # No deduplication (see all data)
+      deduplicate: false
+      
+      # Verbose logging
+      log_encoding_fixes: true
+      log_size_stats: true
+
+
+# Development Tips
+# ================
+#
+# 1. Test with small datasets first
+# 2. Use strict encoding to catch issues
+# 3. Review output locally before S3
+# 4. Fail fast - don't hide errors
+# 5. Keep batches small for quick iteration
+#
+# Run locally:
+#   python config_loader.py dev.yaml
+#
+# Run in Docker:
+#   docker run --rm \
+#     -e APIFY_TOKEN=$APIFY_TOKEN \
+#     -e DATASET_ID=test_dataset \
+#     -v $(pwd)/dev-data:/app/dev-data \
+#     streaming-worker dev.yaml

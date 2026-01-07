@@ -1,0 +1,90 @@
+# Apify to S3 Parquet Pipeline Configuration
+# ============================================
+#
+# This config extracts data from an Apify dataset and saves it as Parquet.
+# 
+# Usage:
+#   export APIFY_TOKEN=your_token_here
+#   python config_loader.py apify_to_s3.yaml
+
+pipelines:
+  # Simple Apify extraction
+  apify_basic:
+    description: "Extract Apify dataset to local Parquet"
+    
+    source:
+      type: apify
+      dataset_id: ${APIFY_DATASET_ID}  # Set via environment variable
+      api_token: ${APIFY_TOKEN}        # Or hardcode (not recommended)
+      batch_size: 1000                 # Records per API call
+      rate_limit_delay: 0.1            # Seconds between requests
+      format: json                     # json, csv, xlsx
+    
+    destination:
+      path: ./data/apify_extract.parquet
+      # Or use S3:
+      # path: s3://my-bucket/apify/${APIFY_DATASET_ID}.parquet
+    
+    config:
+      batch_size: 50000              # Records to buffer before writing
+      encoding_safety: safe          # safe, permissive, strict, none
+      compression: snappy            # snappy, gzip, zstd
+      log_encoding_fixes: true       # Log when text is fixed
+      validate_schema: true          # Validate schema consistency
+      deduplicate: false             # Remove duplicates
+      # dedup_key: id                # Uncomment if deduplicate: true
+  
+  # Production Apify pipeline with all options
+  apify_production:
+    description: "Production Apify extraction with deduplication"
+    
+    source:
+      type: apify
+      dataset_id: ${APIFY_DATASET_ID}
+      api_token: ${APIFY_TOKEN}
+      batch_size: 1000
+      rate_limit_delay: 0.2          # Be more conservative
+      start_offset: 0                # For resuming interrupted runs
+    
+    destination:
+      path: s3://data-lake/apify/scraped_data_${DATE}.parquet
+    
+    config:
+      batch_size: 100000             # Larger batches for S3
+      encoding_safety: safe          # Handle web-scraped text
+      compression: zstd              # Better compression for storage
+      log_encoding_fixes: true
+      validate_schema: true
+      deduplicate: true              # Remove duplicates
+      dedup_key: url                 # Deduplicate by URL
+  
+  # Fast mode - no encoding safety
+  apify_fast:
+    description: "Fast extraction (no encoding checks)"
+    
+    source:
+      type: apify
+      dataset_id: ${APIFY_DATASET_ID}
+      api_token: ${APIFY_TOKEN}
+      batch_size: 2000               # Larger API batches
+      rate_limit_delay: 0.05         # Faster requests
+    
+    destination:
+      path: ./data/apify_fast.parquet
+    
+    config:
+      batch_size: 250000             # Huge batches
+      encoding_safety: none          # No overhead - fastest
+      compression: snappy            # Fast compression
+      log_encoding_fixes: false
+      validate_schema: false         # Skip validation
+      deduplicate: false
+
+
+# Global settings (optional)
+# These are inherited by all pipelines but can be overridden
+defaults:
+  config:
+    encoding_safety: permissive
+    compression: snappy
+    batch_size: 50000

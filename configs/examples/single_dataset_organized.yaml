@@ -1,0 +1,270 @@
+# Single Dataset Configuration with Organized Paths
+# ==================================================
+#
+# One job = one dataset (clean, simple, reliable)
+# Multiple datasets = multiple job runs (parallel or sequential)
+#
+# Output paths include date/time organization and optional prefix
+#
+# Usage:
+#   export APIFY_TOKEN=your_token
+#   export DATASET_ID=abc123def456
+#   export PREFIX=staging  # Optional: prod, staging, dev, etc.
+#   python config_loader.py single_dataset.yaml
+
+pipelines:
+  # Basic - auto-organized path
+  basic:
+    description: "Simple extraction with date organization"
+    
+    source:
+      type: apify
+      dataset_id: ${DATASET_ID}
+      api_token: ${APIFY_TOKEN}
+    
+    destination:
+      # Path template with variables
+      # {prefix} for environment (staging/prod)
+      # {date} expands to YYYY/MM/DD
+      # {timestamp} expands to unix timestamp
+      # {dataset_id} expands to dataset ID
+      path: s3://my-bucket/data/{date}/{dataset_id}/{timestamp}.parquet
+      
+      # Optional: prefix from environment
+      prefix: ${PREFIX:-}  # Empty if not set
+    
+    config:
+      container_memory: 512MB
+      encoding_safety: safe
+      compression: snappy
+  
+  # With prefix for environments
+  with_prefix:
+    description: "Use prefix to separate environments"
+    
+    source:
+      type: apify
+      dataset_id: ${DATASET_ID}
+      api_token: ${APIFY_TOKEN}
+    
+    destination:
+      # Prefix in path for environment separation
+      path: s3://my-bucket/{prefix}/{date}/dataset_{dataset_id}/{timestamp}.parquet
+      prefix: ${PREFIX:-prod}  # Default to 'prod' if not set
+      
+      # Examples:
+      # PREFIX=staging → s3://my-bucket/staging/2024/01/15/dataset_abc123/1705334400.parquet
+      # PREFIX=prod    → s3://my-bucket/prod/2024/01/15/dataset_abc123/1705334400.parquet
+      # PREFIX=dev     → s3://my-bucket/dev/2024/01/15/dataset_abc123/1705334400.parquet
+    
+    config:
+      container_memory: 512MB
+      encoding_safety: safe
+  
+  # Production - full options
+  production:
+    description: "Production extraction with all options"
+    
+    source:
+      type: apify
+      dataset_id: ${DATASET_ID}
+      api_token: ${APIFY_TOKEN}
+      batch_size: 1000
+      rate_limit_delay: 0.2
+    
+    destination:
+      # Organized by prefix and date for easy partitioning
+      path: s3://prod-data-lake/apify/{prefix}/{date}/dataset_{dataset_id}/{timestamp}.parquet
+      prefix: prod  # Hardcoded for production
+      
+      # Creates:
+      # s3://prod-data-lake/apify/prod/2024/01/15/dataset_abc123/1705334400.parquet
+    
+    config:
+      container_memory: 1GB
+      memory_safety_margin: 15%
+      
+      encoding_safety: safe
+      compression: zstd
+      
+      # Handle large YouTube transcripts
+      max_record_size: 50MB
+      oversized_action: truncate
+      truncate_fields: [transcript, html, content]
+      
+      deduplicate: true
+      dedup_key: url
+      
+      log_encoding_fixes: true
+  
+  # Staging environment
+  staging:
+    description: "Staging extraction for testing"
+    
+    source:
+      type: apify
+      dataset_id: ${DATASET_ID}
+      api_token: ${APIFY_TOKEN}
+    
+    destination:
+      path: s3://data-lake/{prefix}/{date}/{dataset_id}/{timestamp}.parquet
+      prefix: staging  # Staging data
+    
+    config:
+      container_memory: 512MB
+      encoding_safety: safe
+      compression: snappy
+  
+  # Development - local testing
+  dev:
+    description: "Local development testing"
+    
+    source:
+      type: apify
+      dataset_id: ${DATASET_ID}
+      api_token: ${APIFY_TOKEN}
+    
+    destination:
+      # Local path for testing
+      path: ./data/{prefix}/{date}/{dataset_id}.parquet
+      prefix: dev
+    
+    config:
+      container_memory: 256MB
+      memory_safety_margin: 20%
+      
+      encoding_safety: strict  # Fail fast
+      compression: snappy
+      
+      max_record_size: 10MB
+      oversized_action: fail
+  
+  # YouTube specific
+  youtube:
+    description: "YouTube scraping with transcript handling"
+    
+    source:
+      type: apify
+      dataset_id: ${DATASET_ID}
+      api_token: ${APIFY_TOKEN}
+    
+    destination:
+      path: s3://youtube-lake/{prefix}/channels/{date}/channel_{dataset_id}/{timestamp}.parquet
+      prefix: ${ENVIRONMENT:-prod}  # From env var, default 'prod'
+    
+    config:
+      container_memory: 2GB  # Larger for transcripts
+      
+      encoding_safety: safe
+      compression: zstd
+      
+      # Transcripts can be huge
+      max_record_size: 100MB
+      oversized_action: truncate
+      truncate_fields: [transcript]
+      truncate_to: 5MB  # Keep first 5MB of transcript
+      
+      deduplicate: true
+      dedup_key: video_id
+
+
+# Path Template Variables
+# ========================
+#
+# Available variables:
+#   {prefix}      → Environment prefix (staging, prod, dev, etc.)
+#   {date}        → YYYY/MM/DD (e.g., 2024/01/15)
+#   {date_dash}   → YYYY-MM-DD (e.g., 2024-01-15)
+#   {date_compact}→ YYYYMMDD (e.g., 20240115)
+#   {year}        → YYYY (e.g., 2024)
+#   {month}       → MM (e.g., 01)
+#   {day}         → DD (e.g., 15)
+#   {timestamp}   → Unix timestamp (e.g., 1705334400)
+#   {iso_time}    → ISO 8601 (e.g., 2024-01-15T10:30:00Z)
+#   {dataset_id}  → Dataset ID from config/env
+
+
+# Example Output Structures
+# ==========================
+
+# With prefix for environment separation (RECOMMENDED):
+# s3://bucket/prod/2024/01/15/dataset_abc123/1705334400.parquet
+# s3://bucket/staging/2024/01/15/dataset_abc123/1705334400.parquet
+path: s3://bucket/{prefix}/{date}/dataset_{dataset_id}/{timestamp}.parquet
+prefix: ${PREFIX:-prod}
+
+# Date-first (good for time-series queries):
+# s3://bucket/data/2024/01/15/dataset_abc123/1705334400.parquet
+path: s3://bucket/data/{date}/dataset_{dataset_id}/{timestamp}.parquet
+
+# Dataset-first (good for per-dataset retention):
+# s3://bucket/data/dataset_abc123/2024/01/15/1705334400.parquet
+path: s3://bucket/data/dataset_{dataset_id}/{date}/{timestamp}.parquet
+
+# Flat with metadata in filename:
+# s3://bucket/data/prod_abc123_20240115_1705334400.parquet
+path: s3://bucket/data/{prefix}_{dataset_id}_{date_compact}_{timestamp}.parquet
+prefix: prod
+
+# Year-month partitions (common for large datasets):
+# s3://bucket/prod/2024/01/dataset_abc123_1705334400.parquet
+path: s3://bucket/{prefix}/{year}/{month}/dataset_{dataset_id}_{timestamp}.parquet
+prefix: prod
+
+
+# Querying with Athena
+# =====================
+
+# Create partitioned table with prefix:
+# CREATE EXTERNAL TABLE apify_data (
+#   url STRING,
+#   title STRING,
+#   text STRING,
+#   extracted_at TIMESTAMP
+# )
+# PARTITIONED BY (
+#   prefix STRING,
+#   year STRING,
+#   month STRING,
+#   day STRING
+# )
+# STORED AS PARQUET
+# LOCATION 's3://bucket/';
+#
+# MSCK REPAIR TABLE apify_data;
+#
+# -- Query production data only
+# SELECT * FROM apify_data 
+# WHERE prefix='prod' AND year='2024' AND month='01';
+#
+# -- Compare staging vs prod
+# SELECT prefix, COUNT(*) 
+# FROM apify_data 
+# WHERE year='2024' AND month='01'
+# GROUP BY prefix;
+
+
+# Running Multiple Datasets
+# ==========================
+#
+# Instead of one job with multiple datasets,
+# run separate jobs (better isolation, retry, monitoring):
+
+# Kubernetes - parallel jobs:
+# for dataset in abc123 def456 ghi789; do
+#   kubectl create job extract-$dataset \
+#     --image=streaming-worker \
+#     --env DATASET_ID=$dataset
+# done
+
+# Airflow - parallel tasks:
+# extract_abc >> process_abc
+# extract_def >> process_def
+# extract_ghi >> process_ghi
+
+# Cloud Run - triggered individually:
+# gcloud run jobs execute streaming-worker \
+#   --set-env-vars DATASET_ID=abc123
+
+# ECS - EventBridge triggers:
+# One rule per dataset, runs on schedule

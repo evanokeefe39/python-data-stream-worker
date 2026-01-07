@@ -1,0 +1,84 @@
+# Simplified Apify Configuration
+# ===============================
+#
+# Just specify container memory - we handle the rest!
+#
+# Usage:
+#   export APIFY_TOKEN=your_token
+#   export APIFY_DATASET_ID=your_dataset_id
+#   python config_loader.py apify_simple.yaml
+
+pipelines:
+  # Simple extraction - all defaults
+  basic:
+    description: "Simple Apify extraction with auto-calculated batch sizes"
+    
+    source:
+      type: apify
+      dataset_id: ${APIFY_DATASET_ID}
+      api_token: ${APIFY_TOKEN}
+    
+    destination:
+      path: ./data/apify_output.parquet
+    
+    config:
+      # Just specify your container size!
+      container_memory: 512MB
+      
+      # Optional: Adjust safety margin (default: 15%)
+      # memory_safety_margin: 20%
+      
+      # Everything else uses good defaults
+      encoding_safety: safe
+      compression: snappy
+  
+  # Production - larger container
+  production:
+    description: "Production pipeline with 1GB container"
+    
+    source:
+      type: apify
+      dataset_id: ${APIFY_DATASET_ID}
+      api_token: ${APIFY_TOKEN}
+      batch_size: 1000
+      rate_limit_delay: 0.2
+    
+    destination:
+      path: s3://my-bucket/data/apify_${APIFY_DATASET_ID}.parquet
+    
+    config:
+      # 1GB container - automatically uses ~553MB for batching
+      container_memory: 1GB
+      
+      # Handle large YouTube transcripts
+      max_record_size: 50MB
+      oversized_action: truncate
+      
+      encoding_safety: safe
+      compression: zstd
+      deduplicate: true
+      dedup_key: url
+  
+  # Development - small container
+  dev:
+    description: "Dev/testing with minimal resources"
+    
+    source:
+      type: apify
+      dataset_id: ${APIFY_DATASET_ID}
+      api_token: ${APIFY_TOKEN}
+    
+    destination:
+      path: ./dev_output.parquet
+    
+    config:
+      # Small container - automatically adjusts batch size
+      container_memory: 256MB
+      
+      # Be more conservative in dev
+      memory_safety_margin: 20%
+      
+      # Strict for catching issues early
+      encoding_safety: strict
+      max_record_size: 10MB
+      oversized_action: fail

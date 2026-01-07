@@ -1,0 +1,134 @@
+# REST API to Parquet Pipeline Configuration
+# ============================================
+#
+# Generic REST API ingestion examples
+#
+# Usage:
+#   python config_loader.py rest_api_examples.yaml --pipeline github_issues
+
+pipelines:
+  # GitHub API - public data
+  github_issues:
+    description: "Extract GitHub issues to Parquet"
+    
+    source:
+      type: rest_api
+      base_url: https://api.github.com/repos/python/cpython/issues
+      pagination_type: page
+      pagination_params:
+        page: page
+        page_size: per_page
+      page_size: 100
+      headers:
+        Accept: application/vnd.github.v3+json
+        User-Agent: DataPipeline/1.0
+      rate_limit_delay: 1.0          # GitHub rate limits
+      max_pages: 10                  # Limit for testing
+    
+    destination:
+      path: ./data/github_issues.parquet
+    
+    config:
+      batch_size: 1000
+      encoding_safety: none          # GitHub API returns clean UTF-8
+      compression: snappy
+      deduplicate: true
+      dedup_key: id
+  
+  # API with nested response
+  nested_api:
+    description: "API with nested JSON response"
+    
+    source:
+      type: rest_api
+      base_url: https://api.example.com/v1/data
+      records_path: data.results     # Extract response['data']['results']
+      pagination_type: offset
+      pagination_params:
+        offset: skip                 # Custom parameter names
+        limit: take
+      page_size: 1000
+      headers:
+        Authorization: Bearer ${API_TOKEN}
+        Content-Type: application/json
+      rate_limit_delay: 0.5
+    
+    destination:
+      path: s3://data-lake/api_data.parquet
+    
+    config:
+      batch_size: 50000
+      encoding_safety: permissive
+      compression: snappy
+  
+  # Cursor-based pagination
+  cursor_pagination:
+    description: "API using cursor pagination"
+    
+    source:
+      type: rest_api
+      base_url: https://api.example.com/v2/items
+      records_path: items            # Extract response['items']
+      pagination_type: cursor
+      pagination_params:
+        cursor: cursor
+        page_size: limit
+      next_page_path: pagination.next_cursor  # Path to next cursor token
+      page_size: 1000
+      headers:
+        Authorization: Bearer ${API_TOKEN}
+      rate_limit_delay: 0.2
+    
+    destination:
+      path: ./data/cursor_data.parquet
+    
+    config:
+      batch_size: 100000
+      encoding_safety: safe
+      compression: zstd
+      deduplicate: false
+  
+  # API with Basic Auth
+  basic_auth_api:
+    description: "API requiring HTTP Basic Auth"
+    
+    source:
+      type: rest_api
+      base_url: https://api.example.com/data
+      pagination_type: page
+      page_size: 500
+      auth:
+        type: basic
+        username: ${API_USERNAME}
+        password: ${API_PASSWORD}
+      rate_limit_delay: 0.1
+    
+    destination:
+      path: ./data/auth_api_data.parquet
+    
+    config:
+      batch_size: 50000
+      encoding_safety: permissive
+      compression: snappy
+  
+  # High-volume API
+  high_volume:
+    description: "High-volume API with performance tuning"
+    
+    source:
+      type: rest_api
+      base_url: https://api.example.com/bulk
+      pagination_type: offset
+      page_size: 5000                # Large pages
+      rate_limit_delay: 0.05         # Fast requests
+      max_pages: null                # No limit
+    
+    destination:
+      path: s3://data-lake/bulk/data.parquet
+    
+    config:
+      batch_size: 250000             # Large batches
+      encoding_safety: none          # Skip for speed
+      compression: snappy            # Fast compression
+      validate_schema: false         # Skip validation
+      deduplicate: false

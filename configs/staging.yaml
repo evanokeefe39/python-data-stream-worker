@@ -1,0 +1,100 @@
+# Staging Environment Configuration
+# ==================================
+#
+# Medium container, safe validation, S3 output
+# Test production settings before deploying
+#
+# Usage:
+#   export APIFY_TOKEN=your_token
+#   export DATASET_ID=abc123
+#   python config_loader.py staging.yaml
+
+pipelines:
+  extract:
+    description: "Staging extraction for pre-production testing"
+    
+    source:
+      type: apify
+      dataset_id: ${DATASET_ID}
+      api_token: ${APIFY_TOKEN}
+      batch_size: 1000
+      rate_limit_delay: 0.2
+    
+    destination:
+      # Staging prefix in S3
+      path: s3://my-bucket/staging/{date}/dataset_{dataset_id}/{timestamp}.parquet
+      # Or with explicit prefix variable:
+      # path: s3://my-bucket/{prefix}/{date}/dataset_{dataset_id}/{timestamp}.parquet
+      # prefix: staging
+    
+    config:
+      # Medium container - same as prod but smaller
+      container_memory: 512MB
+      memory_safety_margin: 15%
+      
+      # Safe encoding (like prod)
+      encoding_safety: safe
+      max_record_size: 50MB
+      oversized_action: truncate
+      truncate_fields: [transcript, html, content]
+      truncate_to: 5MB
+      
+      # Same compression as prod
+      compression: snappy
+      
+      # Test deduplication
+      deduplicate: true
+      dedup_key: url
+      
+      # Logging
+      log_encoding_fixes: true
+      log_size_stats: true
+
+
+# Staging Best Practices
+# =======================
+#
+# 1. Mirror production config as closely as possible
+# 2. Use staging prefix to separate from prod data
+# 3. Set S3 lifecycle to auto-delete after 30 days
+# 4. Test with real production-sized datasets
+# 5. Validate output before promoting to prod
+#
+# S3 Lifecycle Policy (staging only):
+#   {
+#     "Rules": [{
+#       "Id": "delete-staging-after-30-days",
+#       "Status": "Enabled",
+#       "Filter": {"Prefix": "staging/"},
+#       "Expiration": {"Days": 30}
+#     }]
+#   }
+#
+# Run in Docker:
+#   docker run --rm \
+#     -e APIFY_TOKEN=$APIFY_TOKEN \
+#     -e DATASET_ID=$DATASET_ID \
+#     -v ~/.aws:/root/.aws:ro \
+#     streaming-worker staging.yaml
+#
+# Run in Kubernetes (every 2 hours for testing):
+#   apiVersion: batch/v1
+#   kind: CronJob
+#   metadata:
+#     name: apify-staging
+#   spec:
+#     schedule: "0 */2 * * *"
+#     jobTemplate:
+#       spec:
+#         template:
+#           spec:
+#             containers:
+#             - name: extractor
+#               image: streaming-worker:latest
+#               args: ["staging.yaml"]
+#               resources:
+#                 limits:
+#                   memory: 512Mi
+#               env:
+#               - name: DATASET_ID
+#                 value: "abc123"

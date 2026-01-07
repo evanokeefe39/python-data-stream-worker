@@ -1,0 +1,50 @@
+version: '3.8'
+
+services:
+  # Development
+  dev:
+    build: .
+    image: data-pipeline:dev
+    profiles: ["dev"]
+    environment:
+      - APIFY_TOKEN=${APIFY_TOKEN}
+      - DATASET_ID=${DATASET_ID}
+    volumes:
+      - ./dev-data:/app/dev-data
+      - ./src:/app/src  # Hot reload
+    command: configs/dev.yaml
+  
+  # Staging
+  staging:
+    build: .
+    image: data-pipeline:staging
+    profiles: ["staging"]
+    environment:
+      - APIFY_TOKEN=${APIFY_TOKEN}
+      - DATASET_ID=${DATASET_ID}
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      - AWS_DEFAULT_REGION=${AWS_DEFAULT_REGION:-us-east-1}
+    command: configs/staging.yaml
+  
+  # Production (for testing)
+  prod:
+    build: .
+    image: data-pipeline:prod
+    profiles: ["prod"]
+    environment:
+      - APIFY_TOKEN=${APIFY_TOKEN}
+      - DATASET_ID=${DATASET_ID}
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      - AWS_DEFAULT_REGION=${AWS_DEFAULT_REGION:-us-east-1}
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+    command: configs/prod.yaml
+
+# Usage:
+#   docker-compose --profile dev run --rm dev
+#   docker-compose --profile staging run --rm staging  
+#   docker-compose --profile prod run --rm prod
